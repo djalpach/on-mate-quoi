@@ -276,7 +276,34 @@ async function curatedCandidates(p){
   if(failure)throw failure;
   return out;
 }
-$('cardShare').onclick=async()=>{if(!film){alert("Sélectionne un film avant de créer ta carte.");return;}const btn=$('cardShare');const original=btn.textContent;btn.disabled=true;btn.textContent="Création en cours…";try{const c=document.createElement('canvas');c.width=1080;c.height=1920;const g=c.getContext('2d');const grad=g.createLinearGradient(0,0,1080,1920);grad.addColorStop(0,'#30204e');grad.addColorStop(1,'#100e16');g.fillStyle=grad;g.fillRect(0,0,1080,1920);g.textAlign='center';g.fillStyle='#fff';g.font='bold 54px system-ui';g.fillText('MIKAH VHS PRÉSENTE',540,295);g.font='bold 86px system-ui';g.fillText('ON MATE QUOI ?',540,395);if(film.poster){try{const im=new Image();im.crossOrigin='anonymous';await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Délai image dépassé')),8000);im.onload=()=>{clearTimeout(timer);resolve()};im.onerror=()=>{clearTimeout(timer);reject(new Error('Affiche indisponible'))};im.src='https://image.tmdb.org/t/p/w500'+film.poster;});const scale=Math.min(540/im.naturalWidth,810/im.naturalHeight);const pw=im.naturalWidth*scale,ph=im.naturalHeight*scale;g.drawImage(im,(1080-pw)/2,915-ph/2,pw,ph)}catch(e){g.fillStyle='#30283e';g.fillRect(270,510,540,810)}}g.fillStyle='#c6aaff';g.font='bold 46px system-ui';g.fillText('MON FILM DU SOIR',540,1400);g.fillStyle='#fff';g.font='bold 60px system-ui';const words=film.title.split(' ');let line='',y=1480;for(const w of words){if(g.measureText(line+' '+w).width>840&&line){g.fillText(line,540,y,840);y+=70;line=w}else line+=(line?' ':'')+w}g.fillText(line,540,y,840);g.font='36px system-ui';g.fillText('© '+new Date().getFullYear()+' Mikah VHS',540,1650);const blob=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Export trop long')),8000);c.toBlob(b=>{clearTimeout(timer);b?resolve(b):reject(new Error('Export PNG impossible'))},'image/png')});shareFile=new File([blob],'mon-film-du-soir.png',{type:'image/png'});$('shareReady').hidden=false;$('shareReady').style.display='block';$('shareReady').scrollIntoView({block:'nearest'});btn.textContent='Carte prête ✓';}catch(e){alert('Impossible de créer la carte : '+e.message);btn.textContent=original;}finally{btn.disabled=false;if(btn.textContent==='Création en cours…')btn.textContent=original;}};renderCurated();
+async function omqLoadPosterForCard(posterPath){
+  const url='https://image.tmdb.org/t/p/w500'+posterPath;
+  const load=(src,cors=true)=>new Promise((resolve,reject)=>{
+    const im=new Image();
+    if(cors)im.crossOrigin='anonymous';
+    const timer=setTimeout(()=>reject(new Error('Délai de chargement dépassé')),12000);
+    im.onload=()=>{clearTimeout(timer);resolve(im)};
+    im.onerror=()=>{clearTimeout(timer);reject(new Error('Affiche non chargée'))};
+    im.src=src;
+  });
+  // iOS/Android : téléchargement natif puis image locale. Pas de dépendance CORS
+  // pour les pixels destinés au canvas de la carte de partage.
+  const cap=window.Capacitor;
+  if(cap?.isNativePlatform?.()&&cap.isPluginAvailable?.('Filesystem')){
+    const fs=cap.Plugins.Filesystem;
+    try{
+      const path='omq-poster-'+Date.now()+'.jpg';
+      await fs.downloadFile({url,path,directory:'CACHE'});
+      const data=await fs.readFile({path,directory:'CACHE'});
+      if(typeof data.data!=='string')throw new Error('Données de l’affiche invalides');
+      return await load('data:image/jpeg;base64,'+data.data,false);
+    }catch(error){
+      console.warn('Chargement natif de l’affiche échoué :',error);
+    }
+  }
+  return load(url,true);
+}
+$('cardShare').onclick=async()=>{if(!film){alert("Sélectionne un film avant de créer ta carte.");return;}const btn=$('cardShare');const original=btn.textContent;btn.disabled=true;btn.textContent="Création en cours…";try{const c=document.createElement('canvas');c.width=1080;c.height=1920;const g=c.getContext('2d');const grad=g.createLinearGradient(0,0,1080,1920);grad.addColorStop(0,'#30204e');grad.addColorStop(1,'#100e16');g.fillStyle=grad;g.fillRect(0,0,1080,1920);g.textAlign='center';g.fillStyle='#fff';g.font='bold 54px system-ui';g.fillText('MIKAH VHS PRÉSENTE',540,295);g.font='bold 86px system-ui';g.fillText('ON MATE QUOI ?',540,395);if(film.poster){try{const im=await omqLoadPosterForCard(film.poster);const scale=Math.min(540/im.naturalWidth,810/im.naturalHeight);const pw=im.naturalWidth*scale,ph=im.naturalHeight*scale;g.drawImage(im,(1080-pw)/2,915-ph/2,pw,ph)}catch(e){throw new Error('Affiche du film non disponible pour la carte : '+e.message)}}g.fillStyle='#c6aaff';g.font='bold 46px system-ui';g.fillText('MON FILM DU SOIR',540,1400);g.fillStyle='#fff';g.font='bold 60px system-ui';const words=film.title.split(' ');let line='',y=1480;for(const w of words){if(g.measureText(line+' '+w).width>840&&line){g.fillText(line,540,y,840);y+=70;line=w}else line+=(line?' ':'')+w}g.fillText(line,540,y,840);g.font='36px system-ui';g.fillText('© '+new Date().getFullYear()+' Mikah VHS',540,1650);const blob=await new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(new Error('Export trop long')),8000);c.toBlob(b=>{clearTimeout(timer);b?resolve(b):reject(new Error('Export PNG impossible'))},'image/png')});shareFile=new File([blob],'mon-film-du-soir.png',{type:'image/png'});$('shareReady').hidden=false;$('shareReady').style.display='block';$('shareReady').scrollIntoView({block:'nearest'});btn.textContent='Carte prête ✓';}catch(e){alert('Impossible de créer la carte : '+e.message);btn.textContent=original;}finally{btn.disabled=false;if(btn.textContent==='Création en cours…')btn.textContent=original;}};renderCurated();
 
 $('seedCurated').onclick=()=>{
   curated=mergeSelection(curated);
